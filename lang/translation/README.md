@@ -13,48 +13,60 @@ Presence＝存在、Knowledge＝知識に統一する。
 > (公式システム + 本モジュール) には当てはまらない。モジュールへ移った理由と
 > 工程は「再撤回: A (翻訳モジュール) へ移る」節にある。
 
-## 上流追従はマージではなく参照の引き直し
+## 上流追従と翻訳の更新
 
-フォークだったときは上流を `git merge` して競合を解消していた。モジュールは
-上流のファイルを1つも持たないので、**マージが要らない**。原文を引き直すだけ。
+上流のファイルをこのリポジトリへマージするのではなく、参照用データを取り直して
+差分を確認します。作業は `main` からブランチを作り、PRで取り込みます。
+`main` への直接 push はブランチルールで禁止されています。
 
 ```bash
-npm run reference          # 上流 main の lang/en.json を取得して版を固定
-npm run lang:report        # 訳の差分を確認
-npm run lang:prepare       # → lang/translation/pending.json を埋める
+git switch main
+git pull --ff-only
+git switch -c translate/daggerheart-2.10.9
+npm run reference -- 2.10.9  # 対象の上流タグを指定する
+npm run lang:report          # UI 翻訳の追加・削除・古くなった原文を確認
+npm run packs:report         # コンペンディウム翻訳の進捗と原文変更を確認
+npm run lang:prepare         # UI 翻訳の作業ファイルを作る
+npm run packs:prepare        # コンペンディウム翻訳の作業ファイルを作る
+```
+
+`lang/translation/pending.json` と `lang/translation/packs-pending.json` を編集し、
+訳文を確認してから適用します。
+
+```bash
 npm run lang:apply
-git push origin main       # origin = kenken-trpg/daggerheart-ja
+npm run packs:apply
+npm run lang:report
+npm run packs:report
+npm run packs:check
+npm run packs:terms
 ```
 
-特定の版に合わせたいときは `node tools/fetch-reference.mjs 2.10.9` のように
-タグを渡す。取得した版は `lang/.reference/pinned.json` に記録される。
+`report` が `unstamped` を示した場合は、その訳を確認してから
+`npm run lang:stamp` または `npm run packs:stamp` を実行します。通常の `apply` は訳文と
+原文の対応ハッシュを自動更新します。上流の英文が同じキーのまま書き換わった場合も、
+`report` が `reworded upstream` として表示し、`prepare` が再確認用の項目を作ります。
+内容を確認せずに `stamp` すると変更を承認済みにしてしまうため、再基準化の用途では
+使わないでください。
 
-```json
-{ "upstream": "Foundryborne/daggerheart", "ref": "main", "version": "2.10.9",
-  "keys": 2285, "fetched": "2026-10-04" }
-```
+参照データと取得版の記録は `lang/.reference/` に置かれますが、gitignore 対象です。
+コミットするのは翻訳、ソース記録 (`lang/translation/sources/`)、必要な用語集など
+リポジトリの成果物だけです。
 
-`lang/.reference/` は gitignore している。上流の成果物であって本リポジトリの
-成果物ではなく、持つと真実の所在が2つに増えるため。
-
-### 原文の書き換えは `report` では出ない (既知の穴)
-
-`report` が見るのは**キーの増減**と英語フォールバックだけで、**キーが同じまま
-英文が書き換わった場合は検出できない**。古い訳が黙って残る。
-
-当面は原文そのものを差分して確かめる。
+変更後はリリース検査も実行し、ブランチを push してPRを作ります。
 
 ```bash
-# 直前に追従した版と、いま引いた版の原文を比べる
-diff <(git show HEAD:lang/.reference/en.json) lang/.reference/en.json
+git fetch --tags origin
+npm run release:check -- --allow-unreleased
+git add lang/ja.json babele/ja lang/translation
+git commit -m "Update Japanese translations for Daggerheart 2.10.9"
+git push -u origin translate/daggerheart-2.10.9
+gh pr create --base main --fill
 ```
 
-ただし `lang/.reference/` は gitignore なので `git show` は使えない。
-追従する前に `cp lang/.reference/en.json /tmp/en.prev.json` で退避しておくこと。
-**`lang-sync.mjs` に原文のハッシュを持たせて検出するのが本筋**だが、未実装。
-
-*2026-10-04 時点: 上流 2.10.7 と 2.10.9 の `en.json` は内容が完全一致で、
-訳の追従は不要だった (全 2,285 キー、未訳 0)。*
+PRでは必須の `check` が成功してからマージできます。上流参照の対象版は、
+`module.json` の `relationships.systems[].compatibility.verified` と合わせてください。
+リリース手順はリポジトリの [README](../../README.md#更新を配布する) を参照します。
 
 ## モジュール版の実機確認 (2026-10-04・済)
 
